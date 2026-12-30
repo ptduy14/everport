@@ -993,7 +993,7 @@ Commands:
     const [verb, ...rest] = args;
     const fail = (message, hint) => say(`${red(`Error: ${message}`)}\nFix: ${esc(hint)}`);
     if (!verb || verb === 'help' || verb === '--help' || verb === '-h') return say(esc(HELP));
-    if (verb === '-v' || verb === '--version') return say('everport 1.1.2 (wrangler 4.166.0)');
+    if (verb === '-v' || verb === '--version') return say('everport 1.1.3 (wrangler 4.166.0)');
     const at = rest.findIndex((a) => a === '-l' || a === '--label');
     const label = at >= 0 ? rest[at + 1] : undefined;
     const arg = rest.find((a, i) => !a.startsWith('-') && !(at >= 0 && i === at + 1));

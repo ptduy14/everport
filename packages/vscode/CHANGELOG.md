@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.3
+
+- Fixed: on a slow tunnel, a large file (a JavaScript bundle, for example) could fail to load, with "other side closed" in the log. The local app closed its connection while Everport was still reading the end of the file. Everport now asks for a connection that ends with the answer.
+- Fixed: Everport left a `.wrangler` folder, which holds your Cloudflare account ID and name, in the folder you ran it from. That cache now stays in Everport's data folder. Folders left by earlier versions are not removed; you can delete them from projects that do not use wrangler themselves.
+
+Thanks to @ThoNguyenIT for reporting and fixing both.
+
 ## 1.1.2
 
 - **Add Tunnel** now warns while you type when a name would get the same address as an existing tunnel (for example "My App" and "my-app"), instead of failing after you confirm.
