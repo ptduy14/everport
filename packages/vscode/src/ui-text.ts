@@ -1,5 +1,8 @@
 // User-facing text and input rules for the commands. Pure: no `vscode` import, so it is unit-tested.
 import {
+  MAX_LABEL,
+  MAX_URL_NAME,
+  labelTooLong,
   normalizeTarget,
   normalizeTunnelName,
   shortTarget,
@@ -37,6 +40,7 @@ export function labelError(
 ): string | undefined {
   const label = input.trim() || fallback || '';
   if (!label) return 'A name is required.';
+  if (labelTooLong(label)) return `At most ${MAX_LABEL} characters (now ${[...label].length}).`;
   if (existing.some((t) => t.label.toLowerCase() === label.toLowerCase()))
     return `"${label}" is already used by another tunnel.`;
   if (workerName) {
@@ -46,6 +50,30 @@ export function labelError(
     if (clash) return `"${label}" would get the same address as "${clash.label}". Pick another name.`;
   }
   return undefined;
+}
+
+/** The name part of a new address: filled in, short, not the one the tunnel has, and not the one of another tunnel. */
+export function urlNameError(
+  input: string,
+  t: TunnelStatus,
+  existing: TunnelStatus[],
+  workerName: string,
+): string | undefined {
+  const typed = input.trim();
+  if (!typed) return 'A name is required.';
+  const name = sameAddressName(typed, workerName);
+  if (name === t.name) return 'This is the current URL. Type another name.';
+  if (name && name.length > MAX_URL_NAME) return `At most ${MAX_URL_NAME} characters for the name.`;
+  const clash = name ? existing.find((other) => other.id !== t.id && other.name === name) : undefined;
+  return clash ? `"${clash.label}" already uses this URL. Pick another name.` : undefined;
+}
+
+/** A group name must be filled in and free; `current` is the name being renamed. */
+export function groupNameError(input: string, existing: TunnelStatus[], current = ''): string | undefined {
+  const name = input.trim().toLowerCase();
+  if (!name) return 'A name is required.';
+  const taken = existing.some((t) => t.group?.toLowerCase() === name);
+  return taken && name !== current.toLowerCase() ? `"${input.trim()}" is already a group.` : undefined;
 }
 
 /** The address name a label gets, or undefined when it gets a random part and so cannot clash. */
@@ -95,6 +123,17 @@ export const removeDetail = (t: TunnelStatus): string =>
   'To pause it and keep the URL, use Stop instead.';
 
 export const REMOVE_BUTTON = 'Remove Tunnel';
+
+export const changeUrlQuestion = (t: TunnelStatus): string => `Change the public URL of "${t.label}"?`;
+
+export const changeUrlDetail = (t: TunnelStatus, newUrl: string): string =>
+  `New: ${newUrl}\nOld: ${t.url}\n\n` +
+  'The old URL stops working once the new one is ready. Webhooks, OAuth redirects and connectors that use it will fail.';
+
+export const CHANGE_URL_BUTTON = 'Change URL';
+
+export const urlChangedMessage = (t: TunnelStatus, oldRemoved: boolean): string =>
+  `${t.label} is now at ${t.url}.${oldRemoved ? '' : ' The old preview is still on Cloudflare; you can delete it in the Cloudflare dashboard.'}`;
 
 export const removeLocalQuestion = (t: TunnelStatus, why: string): string =>
   `Couldn't remove "${t.label}" from Cloudflare. ${why} Remove it from this list only?`;

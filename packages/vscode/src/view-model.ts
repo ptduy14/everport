@@ -146,6 +146,37 @@ export function toItem(
   }
 }
 
+/** A group row of the tree; tunnels outside a group are plain rows beside it. */
+export interface GroupNode {
+  kind: 'group';
+  name: string;
+}
+
+export type TreeNode = GroupNode | TunnelStatus;
+
+export const isGroup = (n: TreeNode): n is GroupNode => 'kind' in n;
+
+export const membersOf = (ts: TunnelStatus[], group: string): TunnelStatus[] => ts.filter((t) => t.group === group);
+
+/** Groups first, by name, then the tunnels that belong to none. */
+export function rootNodes(ts: TunnelStatus[]): TreeNode[] {
+  const names = [...new Set(ts.flatMap((t) => t.group ?? []))].sort((a, b) => a.localeCompare(b));
+  return [...names.map((name): GroupNode => ({ kind: 'group', name })), ...ts.filter((t) => t.group === undefined)];
+}
+
+export function toGroupItem(name: string, ts: TunnelStatus[]): ItemModel {
+  const members = membersOf(ts, name);
+  const online = members.filter((t) => t.state === 'active').length;
+  return {
+    id: `group:${name}`,
+    label: name,
+    description: `${online} of ${members.length} online`,
+    icon: { id: 'folder' },
+    tooltip: members.map((t) => `${t.label}: ${STATE_WORDS[t.state]}`).join('  \n'),
+    contextValue: 'group',
+  };
+}
+
 /** One line above the list: what needs attention. Undefined when all is well (offline rows speak for themselves). */
 export function viewMessage(ts: TunnelStatus[]): string | undefined {
   const problems = ts.filter(needsAttention);

@@ -21,7 +21,7 @@ import {
 } from './node-path.js';
 import type { TunnelsProvider } from './tunnels-view.js';
 import { cliToVsCode, errorText, failedNotice, progressText, startAllSummary, type LogLevel } from './ui-text.js';
-import { badgeCount, statusBar, viewMessage, type BusyVerb } from './view-model.js';
+import { badgeCount, statusBar, viewMessage, type BusyVerb, type TreeNode } from './view-model.js';
 
 const probeNode = (command: string, args: string[]) =>
   new Promise<string | undefined>((resolve) =>
@@ -81,7 +81,7 @@ export class App {
 
   constructor(
     private readonly provider: TunnelsProvider,
-    private readonly view: vscode.TreeView<TunnelStatus>,
+    private readonly view: vscode.TreeView<TreeNode>,
     private readonly bar: vscode.StatusBarItem,
     readonly out: vscode.LogOutputChannel,
     private readonly extensionPath: string,

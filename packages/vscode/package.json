@@ -185,10 +185,54 @@
         "icon": "$(pulse)"
       },
       {
+        "command": "everport.rename",
+        "title": "Rename…",
+        "category": "Everport"
+      },
+      {
+        "command": "everport.changeUrl",
+        "title": "Change URL…",
+        "category": "Everport"
+      },
+      {
         "command": "everport.remove",
         "title": "Remove…",
         "category": "Everport",
         "icon": "$(trash)"
+      },
+      {
+        "command": "everport.newGroup",
+        "title": "New Group…",
+        "category": "Everport",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "everport.groupStart",
+        "title": "Start Group",
+        "category": "Everport",
+        "icon": "$(play)"
+      },
+      {
+        "command": "everport.groupStop",
+        "title": "Stop Group",
+        "category": "Everport",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "everport.groupEdit",
+        "title": "Edit Tunnels…",
+        "category": "Everport",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "everport.groupRename",
+        "title": "Rename Group…",
+        "category": "Everport"
+      },
+      {
+        "command": "everport.groupDelete",
+        "title": "Delete Group",
+        "category": "Everport"
       }
     ],
     "menus": {
@@ -212,6 +256,11 @@
           "command": "everport.refresh",
           "when": "view == everport.tunnels && !everport.canManage",
           "group": "navigation@4"
+        },
+        {
+          "command": "everport.newGroup",
+          "when": "view == everport.tunnels && everport.canManage && everport.hasTunnels",
+          "group": "1_more@0"
         },
         {
           "command": "everport.refresh",
@@ -306,8 +355,58 @@
           "group": "3_tools@2"
         },
         {
+          "command": "everport.rename",
+          "when": "view == everport.tunnels && viewItem =~ /^tunnel\\.(on|off)/",
+          "group": "4_edit@1"
+        },
+        {
+          "command": "everport.changeUrl",
+          "when": "view == everport.tunnels && viewItem =~ /^tunnel\\.(on|off)/",
+          "group": "4_edit@2"
+        },
+        {
           "command": "everport.remove",
           "when": "view == everport.tunnels && viewItem =~ /^tunnel\\.(on|off)/",
+          "group": "9_remove@1"
+        },
+        {
+          "command": "everport.groupStart",
+          "when": "view == everport.tunnels && viewItem == group",
+          "group": "inline@1"
+        },
+        {
+          "command": "everport.groupStop",
+          "when": "view == everport.tunnels && viewItem == group",
+          "group": "inline@2"
+        },
+        {
+          "command": "everport.groupEdit",
+          "when": "view == everport.tunnels && viewItem == group",
+          "group": "inline@3"
+        },
+        {
+          "command": "everport.groupStart",
+          "when": "view == everport.tunnels && viewItem == group",
+          "group": "2_state@1"
+        },
+        {
+          "command": "everport.groupStop",
+          "when": "view == everport.tunnels && viewItem == group",
+          "group": "2_state@2"
+        },
+        {
+          "command": "everport.groupEdit",
+          "when": "view == everport.tunnels && viewItem == group",
+          "group": "3_tools@1"
+        },
+        {
+          "command": "everport.groupRename",
+          "when": "view == everport.tunnels && viewItem == group",
+          "group": "3_tools@2"
+        },
+        {
+          "command": "everport.groupDelete",
+          "when": "view == everport.tunnels && viewItem == group",
           "group": "9_remove@1"
         }
       ],
@@ -337,7 +436,35 @@
           "when": "false"
         },
         {
+          "command": "everport.rename",
+          "when": "false"
+        },
+        {
+          "command": "everport.changeUrl",
+          "when": "false"
+        },
+        {
           "command": "everport.remove",
+          "when": "false"
+        },
+        {
+          "command": "everport.groupStart",
+          "when": "false"
+        },
+        {
+          "command": "everport.groupStop",
+          "when": "false"
+        },
+        {
+          "command": "everport.groupEdit",
+          "when": "false"
+        },
+        {
+          "command": "everport.groupRename",
+          "when": "false"
+        },
+        {
+          "command": "everport.groupDelete",
           "when": "false"
         }
       ]

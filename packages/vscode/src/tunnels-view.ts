@@ -1,9 +1,9 @@
 import * as vscode from 'vscode';
 import type { TunnelStatus } from '@everport/core';
 import { errorText } from './ui-text.js';
-import { toItem, type BusyVerb } from './view-model.js';
+import { isGroup, membersOf, rootNodes, toGroupItem, toItem, type BusyVerb, type TreeNode } from './view-model.js';
 
-export class TunnelsProvider implements vscode.TreeDataProvider<TunnelStatus> {
+export class TunnelsProvider implements vscode.TreeDataProvider<TreeNode> {
   private data: TunnelStatus[] = [];
   private busy = new Map<string, BusyVerb>();
   private readonly changed = new vscode.EventEmitter<void>();
@@ -15,9 +15,12 @@ export class TunnelsProvider implements vscode.TreeDataProvider<TunnelStatus> {
     this.changed.fire();
   }
 
-  getTreeItem(t: TunnelStatus): vscode.TreeItem {
-    const m = toItem(t, this.busy.get(t.id), errorText);
-    const item = new vscode.TreeItem(m.label, vscode.TreeItemCollapsibleState.None);
+  getTreeItem(node: TreeNode): vscode.TreeItem {
+    const m = isGroup(node) ? toGroupItem(node.name, this.data) : toItem(node, this.busy.get(node.id), errorText);
+    const item = new vscode.TreeItem(
+      m.label,
+      isGroup(node) ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.None,
+    );
     item.id = m.id;
     item.description = m.description;
     item.iconPath = new vscode.ThemeIcon(m.icon.id, m.icon.color ? new vscode.ThemeColor(m.icon.color) : undefined);
@@ -28,7 +31,8 @@ export class TunnelsProvider implements vscode.TreeDataProvider<TunnelStatus> {
     return item;
   }
 
-  getChildren(parent?: TunnelStatus): TunnelStatus[] {
-    return parent ? [] : this.data;
+  getChildren(parent?: TreeNode): TreeNode[] {
+    if (!parent) return rootNodes(this.data);
+    return isGroup(parent) ? membersOf(this.data, parent.name) : [];
   }
 }

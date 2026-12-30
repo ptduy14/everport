@@ -1,6 +1,7 @@
 export const PRODUCT_NAME = 'everport';
 
 export { normalizeTarget, shortTarget, InvalidTargetError } from './target.js';
+export { typedUrlName, urlFixedText, urlInput } from './tunnel-url.js';
 export { EverportError, toEverportError, type EverportErrorCode } from './errors.js';
 export { EventBus, type EverportEvent, type EverportEventType, type EverportEventListener } from './events.js';
 export { FileLogger, localStamp, nullLogger, type Logger } from './logger.js';
@@ -18,8 +19,11 @@ export {
   emptyConfig,
   findTunnel,
   migrate,
+  labelTooLong,
   maxTunnelNameLength,
+  MAX_LABEL,
   MAX_TUNNEL_NAME,
+  MAX_URL_NAME,
   NAME_PATTERN,
   type Config,
   type RelayConfig,
@@ -72,4 +76,6 @@ export {
   type StopOutcome,
   type TunnelState,
   type TunnelStatus,
+  type UpOptions,
+  type UrlChange,
 } from './everport.js';

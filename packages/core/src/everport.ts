@@ -1,7 +1,15 @@
 // The public API of core: the one class that the CLI and VS Code call. It ties the configuration, Cloudflare
 // (RelayDeployer) and the background agent (AgentControl) into the commands a person types.
 import { CODE_VERSION } from '@everport/relay';
-import { ConfigStore, findTunnel, type Config, type Tunnel } from './config-store.js';
+import {
+  ConfigStore,
+  MAX_LABEL,
+  MAX_URL_NAME,
+  findTunnel,
+  labelTooLong,
+  type Config,
+  type Tunnel,
+} from './config-store.js';
 import { EverportError, toEverportError } from './errors.js';
 import { EventBus, type EverportEventListener } from './events.js';
 import { FileLock } from './lock.js';
@@ -16,7 +24,7 @@ import type {
   ProcessTable,
   WranglerRunner,
 } from './ports.js';
-import { defaultRandomHex } from './relay/names.js';
+import { defaultRandomHex, normalizeTunnelName } from './relay/names.js';
 import { RelayDeployer, type CreatedTunnel, type TunnelHealth } from './relay/relay-deployer.js';
 import { loadOrCreateRelaySecret } from './relay/secret.js';
 import {
@@ -43,6 +51,7 @@ export interface TunnelStatus {
   url: string;
   target: string;
   enabled: boolean;
+  group?: string;
   /** active: served and connected; stopped: switched off; down: the agent does not serve it; missing: the preview is gone; failed: see `error`. */
   state: TunnelState;
   /** Only with `status({ health: true })`: what answers at the public address. */
@@ -64,6 +73,22 @@ export interface DoctorCheck {
 export interface AddInput {
   target: string;
   label?: string;
+}
+
+export interface UrlChange {
+  tunnel: TunnelStatus;
+  oldUrl: string;
+  /** False when Cloudflare could not delete the old preview. It no longer reaches the app, but it still exists. */
+  oldRemoved: boolean;
+}
+
+export interface UpOptions {
+  /** Turn every tunnel on first, stopped ones included. */
+  all?: boolean;
+  /** Turn on and start only this group. The other tunnels are left as they are. */
+  group?: string;
+  /** Turn on and start only these tunnels (ids or labels). */
+  tunnels?: string[];
 }
 
 export interface EverportDeps {
@@ -102,6 +127,14 @@ type TunnelError = NonNullable<TunnelStatus['error']>;
 const toTunnelError = (e: unknown): TunnelError => {
   const error = toEverportError(e);
   return { code: error.code, message: error.message, hint: error.hint };
+};
+
+/** The target without its scheme, cut to the label limit: a long URL must not make `add` fail. */
+const defaultLabel = (target: string): string => [...target.replace(/^https?:\/\//, '')].slice(0, MAX_LABEL).join('');
+
+const checkLabelLength = (label: string): void => {
+  if (!labelTooLong(label)) return;
+  throw new EverportError('INVALID_NAME', `The label is longer than ${MAX_LABEL} characters`, 'Pick a shorter label.');
 };
 
 const DEFAULT_WORKER_NAME = 'everport';
@@ -150,8 +183,9 @@ export class Everport {
   add(input: AddInput): Promise<TunnelStatus> {
     return this.locked(async () => {
       const target = this.parseTarget(input.target);
-      const label = (input.label ?? target.replace(/^https?:\/\//, '')).trim();
+      const label = (input.label ?? defaultLabel(target)).trim();
       if (label === '') throw new EverportError('INVALID_NAME', 'The label is empty', 'Pass --label with a name.');
+      checkLabelLength(label);
       const config = await this.store.load();
       if (config.tunnels.some((t) => t.label.toLowerCase() === label.toLowerCase())) {
         throw new EverportError(
@@ -170,11 +204,7 @@ export class Everport {
       );
 
       // The login check and the agent start each take a second or more: they run while Cloudflare is asked.
-      const login = this.d.deployer.isLoggedIn().then((loggedIn) => {
-        if (!loggedIn) {
-          throw new EverportError('NOT_LOGGED_IN', 'You are not logged in to Cloudflare', 'Run "everport login".');
-        }
-      });
+      const login = this.requireLogin();
       const agentWasRunning = (await this.d.agent.status()) !== null;
       const agentStarted = login.then(
         () =>
@@ -235,17 +265,19 @@ export class Everport {
   /**
    * Starts everything the configuration asks for: checks each tunnel's preview, brings back one that is gone (same
    * address), starts the agent and gives it the tunnels. A tunnel that cannot be served comes back `failed` with the
-   * reason; the others still run. `all` turns every tunnel on first, stopped ones included.
+   * reason; the others still run. With `group` or `tunnels`, only those are turned on and started.
    */
-  up(options: { all?: boolean } = {}): Promise<TunnelStatus[]> {
+  up(options: UpOptions = {}): Promise<TunnelStatus[]> {
     return this.locked(async () => {
-      if (options.all) {
+      const only = await this.selectIds(options);
+      const inScope = (t: Tunnel) => !only || only.has(t.id);
+      if (options.all || only) {
         await this.store.mutate((c) => {
-          for (const t of c.tunnels) t.enabled = true;
+          for (const t of c.tunnels) if (inScope(t)) t.enabled = true;
         });
       }
       const config = await this.store.load();
-      const enabled = config.tunnels.filter((t) => t.enabled);
+      const enabled = config.tunnels.filter((t) => t.enabled && inScope(t));
       if (!config.relay || enabled.length === 0) return this.toStatuses(config, await this.d.agent.status());
 
       const secret = (await this.d.fs.readText(this.d.layout.relaySecretFile))?.trim();
@@ -278,7 +310,10 @@ export class Everport {
           errors.delete(tunnel.id);
       }
       const wanted = enabled.filter((t) => !errors.has(t.id));
+      // A scoped start never touches what the agent serves outside its scope.
+      const outside = new Set(config.tunnels.filter((t) => !inScope(t)).map((t) => t.name));
       for (const stale of before?.tunnels ?? []) {
+        if (outside.has(stale.name)) continue;
         if (!wanted.some((t) => t.name === stale.name)) await this.d.agent.removeTunnel(stale.name);
       }
       for (const tunnel of wanted) {
@@ -298,6 +333,71 @@ export class Everport {
     return this.locked(() => this.d.agent.stop());
   }
 
+  /** Switches off every tunnel of a group. The agent and the other tunnels keep running; addresses stay. */
+  stopGroup(name: string): Promise<TunnelStatus[]> {
+    return this.locked(async () => {
+      const config = await this.store.load();
+      const members = this.groupMembers(config, name);
+      const ids = new Set(members.map((t) => t.id));
+      await this.store.mutate((c) => {
+        for (const t of c.tunnels) if (ids.has(t.id)) t.enabled = false;
+      });
+      if ((await this.d.agent.status()) !== null) {
+        for (const t of members) await this.d.agent.removeTunnel(t.name);
+      }
+      return this.toStatuses(await this.store.load(), await this.d.agent.status());
+    });
+  }
+
+  /**
+   * Puts tunnels in a group, moving them out of any other one; `null` takes them out. A name that differs only in
+   * case is the same group and keeps its spelling.
+   */
+  setGroup(name: string | null, idsOrLabels: string[]): Promise<TunnelStatus[]> {
+    return this.locked(async () => {
+      const config = await this.store.load();
+      const ids = new Set(idsOrLabels.map((ref) => findTunnel(config, ref).id));
+      const group = name === null ? null : (this.findGroup(config, name) ?? this.parseGroup(name));
+      await this.store.mutate((c) => {
+        for (const t of c.tunnels) {
+          if (!ids.has(t.id)) continue;
+          if (group === null) delete t.group;
+          else t.group = group;
+        }
+      });
+      return this.toStatuses(await this.store.load(), await this.d.agent.status());
+    });
+  }
+
+  /** Renames a group. Taking the name of another group is refused, so two groups never merge by accident. */
+  renameGroup(name: string, newName: string): Promise<TunnelStatus[]> {
+    return this.locked(async () => {
+      const config = await this.store.load();
+      const ids = new Set(this.groupMembers(config, name).map((t) => t.id));
+      const next = this.parseGroup(newName);
+      const taken = this.findGroup(config, next);
+      if (taken !== undefined && taken.toLowerCase() !== name.trim().toLowerCase()) {
+        throw new EverportError('GROUP_EXISTS', `A group named "${taken}" already exists`, 'Pick another name.');
+      }
+      await this.store.mutate((c) => {
+        for (const t of c.tunnels) if (ids.has(t.id)) t.group = next;
+      });
+      return this.toStatuses(await this.store.load(), await this.d.agent.status());
+    });
+  }
+
+  /** Deletes a group. Its tunnels stay, with their addresses and their on/off state. */
+  removeGroup(name: string): Promise<TunnelStatus[]> {
+    return this.locked(async () => {
+      const config = await this.store.load();
+      const ids = new Set(this.groupMembers(config, name).map((t) => t.id));
+      await this.store.mutate((c) => {
+        for (const t of c.tunnels) if (ids.has(t.id)) delete t.group;
+      });
+      return this.toStatuses(await this.store.load(), await this.d.agent.status());
+    });
+  }
+
   /**
    * Removes the preview from Cloudflare first (the step that can fail), then from the agent and the configuration.
    * `localOnly` skips Cloudflare, for when it cannot be reached or the Worker is gone; the preview may then remain.
@@ -314,6 +414,86 @@ export class Everport {
         c.tunnels = c.tunnels.filter((t) => t.id !== tunnel.id);
       });
       this.d.events.emit('tunnel:released', `Removed ${tunnel.label}`, { id: tunnel.id });
+    });
+  }
+
+  /**
+   * Gives a tunnel a new label. Only the name shown in lists changes: the address and Cloudflare stay as they are.
+   * Same rules as `add`: not empty, not too long, not the label of another tunnel (case ignored).
+   */
+  relabel(idOrLabel: string, newLabel: string): Promise<TunnelStatus> {
+    return this.locked(async () => {
+      const label = newLabel.trim();
+      if (label === '') throw new EverportError('INVALID_NAME', 'The label is empty', 'Pass a new label.');
+      checkLabelLength(label);
+      const config = await this.store.load();
+      const found = findTunnel(config, idOrLabel);
+      if (config.tunnels.some((t) => t.id !== found.id && t.label.toLowerCase() === label.toLowerCase())) {
+        throw new EverportError('TUNNEL_EXISTS', `A tunnel labelled "${label}" already exists`, 'Pick another label.');
+      }
+      await this.store.mutate((c) => {
+        const tunnel = c.tunnels.find((t) => t.id === found.id);
+        if (tunnel) tunnel.label = label;
+      });
+      return this.statusOf({ ...found, label }, await this.d.agent.status());
+    });
+  }
+
+  /**
+   * Moves a tunnel to another address. The new preview is created and connected first, so a failure leaves the old
+   * address working; only then is the old one removed. The label, target, group and on/off state stay.
+   */
+  changeUrl(idOrLabel: string, newName: string): Promise<UrlChange> {
+    return this.locked(async () => {
+      const wanted = newName.trim();
+      if (wanted === '') throw new EverportError('INVALID_NAME', 'The name is empty', 'Pass a name for the address.');
+      const config = await this.store.load();
+      const old = findTunnel(config, idOrLabel);
+      const workerName = config.relay?.workerName ?? this.workerName;
+      const name = normalizeTunnelName(wanted, workerName, this.randomHex);
+      if (name === old.name) {
+        throw new EverportError('INVALID_NAME', `"${old.label}" is already at ${old.url}`, 'Pass another name.');
+      }
+      if (name.length > MAX_URL_NAME) {
+        throw new EverportError(
+          'INVALID_NAME',
+          `The name for the address is longer than ${MAX_URL_NAME} characters`,
+          'Pass a shorter name.',
+        );
+      }
+
+      this.d.events.emit('tunnel:creating', `Creating the new address of ${old.label} on Cloudflare`);
+      const secret = await loadOrCreateRelaySecret(this.d.fs, this.d.layout, this.randomHex);
+      const login = this.requireLogin();
+      login.catch(() => {}); // a name that is taken fails before anyone waits for the login check
+      const created = await this.d.deployer.createTunnel({
+        workerName,
+        secret,
+        taken: config.tunnels.map((t) => t.name),
+        label: wanted,
+        ready: login,
+      });
+
+      const moved: Tunnel = { ...old, name: created.name, url: created.url };
+      try {
+        if (old.enabled && (await this.d.agent.status()) !== null) await this.connectOrThrow(moved);
+        await this.store.mutate((c) => {
+          const stored = c.tunnels.find((t) => t.id === old.id);
+          if (stored) Object.assign(stored, { name: moved.name, url: moved.url });
+        });
+      } catch (e) {
+        await this.d.agent.removeTunnel(moved.name).catch(() => false);
+        await this.d.deployer.removeTunnel(workerName, moved.name).catch(() => {});
+        throw e;
+      }
+
+      await this.d.agent.removeTunnel(old.name).catch(() => false);
+      const oldRemoved = await this.d.deployer.removeTunnel(workerName, old.name).then(
+        () => true,
+        () => false,
+      );
+      this.d.events.emit('tunnel:ready', `${old.label} is now at ${moved.url}`, { id: old.id });
+      return { tunnel: this.statusOf(moved, await this.d.agent.status()), oldUrl: old.url, oldRemoved };
     });
   }
 
@@ -478,6 +658,34 @@ export class Everport {
     return checks;
   }
 
+  /** The ids a scoped `up` is limited to, or undefined for every tunnel. */
+  private async selectIds({ group, tunnels }: UpOptions): Promise<Set<string> | undefined> {
+    if (group === undefined && tunnels === undefined) return undefined;
+    const config = await this.store.load();
+    const members = group === undefined ? [] : this.groupMembers(config, group);
+    return new Set([...members, ...(tunnels ?? []).map((ref) => findTunnel(config, ref))].map((t) => t.id));
+  }
+
+  private findGroup(config: Config, name: string): string | undefined {
+    const wanted = name.trim().toLowerCase();
+    return config.tunnels.find((t) => t.group?.toLowerCase() === wanted)?.group;
+  }
+
+  private groupMembers(config: Config, name: string): Tunnel[] {
+    const wanted = name.trim().toLowerCase();
+    const members = config.tunnels.filter((t) => t.group?.toLowerCase() === wanted);
+    if (members.length === 0) {
+      throw new EverportError('GROUP_NOT_FOUND', `No group named "${name}"`, 'Run "everport ls" to see your groups.');
+    }
+    return members;
+  }
+
+  private parseGroup(name: string): string {
+    const group = name.trim();
+    if (group === '') throw new EverportError('INVALID_NAME', 'The group name is empty', 'Pass a group name.');
+    return group;
+  }
+
   private async setEnabled(idOrLabel: string, enabled: boolean): Promise<TunnelStatus> {
     return this.locked(async () => {
       const found = findTunnel(await this.store.load(), idOrLabel);
@@ -590,6 +798,24 @@ export class Everport {
     } catch (e) {
       return toTunnelError(e);
     }
+  }
+
+  /** Hands a tunnel to the running agent and throws unless it connects. */
+  private async connectOrThrow(tunnel: Tunnel): Promise<void> {
+    await this.d.agent.addTunnel({ name: tunnel.name, url: tunnel.url, target: tunnel.target });
+    const info = await this.waitConnected([tunnel.name]);
+    const served = info?.tunnels.find((t) => t.name === tunnel.name);
+    if (served?.state === 'connected') return;
+    throw new EverportError(
+      'WRANGLER_FAILED',
+      `The new address ${tunnel.url} did not connect${served?.lastError ? `: ${served.lastError}` : ''}`,
+      'Nothing was changed: the old address is still in use. Try again in a moment.',
+    );
+  }
+
+  private async requireLogin(): Promise<void> {
+    if (await this.d.deployer.isLoggedIn()) return;
+    throw new EverportError('NOT_LOGGED_IN', 'You are not logged in to Cloudflare', 'Run "everport login".');
   }
 
   /** Waits until the named tunnels have connected, or say why they cannot, or the time is up. */

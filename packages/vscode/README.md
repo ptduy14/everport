@@ -23,6 +23,7 @@ The same tunnels are available from a terminal with the `everport` command (alia
 - After a restart your tunnels show **Offline**: click **Start All** (their URLs stay the same), or turn on `everport.startOnOpen`.
 - If your app is not running yet when you add or start a tunnel, Everport says so once: the tunnel is ready, and requests reach the app as soon as you start it.
 - Removing a tunnel deletes its URL from Cloudflare. To pause it and keep the URL, use **Stop**. If Cloudflare cannot be reached, Everport offers **Remove from List Only**.
+- Right-click a tunnel to change it: **Rename…** changes the name in the list only; **Change URL…** gives it a new public URL, and the old one stops working.
 - Everport's own code sends no usage data. Cloudflare's wrangler, which Everport runs, has its own setting for that: see [Privacy and security](https://github.com/ptduy14/everport/blob/main/docs/reference.md#privacy-and-security).
 
 Run **Everport: Run Doctor** if something does not work. **Show Log** opens the Everport output channel, where each error comes with a fix.

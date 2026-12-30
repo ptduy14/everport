@@ -11,11 +11,17 @@ Details for people who already use Everport. To get started, see the [README](..
 | `up [--all] [--json]` / `down`        | Starts or stops the background agent and every enabled tunnel. `up` restores a lost preview. `--all` also turns on stopped tunnels, like **Start All** in VS Code. |
 | `ls` (`status`) `[--json] [--health]` | Lists tunnels. `--health` asks each public address who answers.                                                                                                    |
 | `start` / `stop <tunnel>`             | Turns one tunnel on or off. `<tunnel>` is its id or label.                                                                                                         |
+| `up <group>` / `down <group>`         | Turns one group on and starts it, or switches it off. Other tunnels are left as they are.                                                                          |
+| `group set <group> <tunnels...>`      | Puts tunnels in a group, creating it. A tunnel is in one group at most.                                                                                            |
+| `group unset <tunnels...>`            | Takes tunnels out of their group.                                                                                                                                  |
+| `group rename <group> <new-name>`     | Renames a group.                                                                                                                                                   |
+| `group rm <group>`                    | Deletes a group. Its tunnels and addresses stay.                                                                                                                   |
 | `rm` (`remove`) `<tunnel> [--local]`  | Removes the tunnel and its preview. The address stops working. `--local`: this computer only.                                                                      |
+| `url <tunnel> [new-name]`             | Moves the tunnel to a new address, then removes the old one. If it does not connect, nothing changes. Without a name, you edit the current address in place.       |
 | `copy <tunnel>`                       | Copies the URL to the clipboard.                                                                                                                                   |
 | `doctor [--json]`                     | Checks Node, wrangler, login, the data folder and the relay, and says how to fix each failure.                                                                     |
 
-`<target>` is a port (`3000`), `host:port`, or a full URL. A bare port means `127.0.0.1`.
+`<target>` is a port (`3000`), `host:port`, or a full URL. A bare port means `127.0.0.1`. A label, and a name given to `url`, has at most 20 characters.
 
 Results (URLs, tables, JSON) go to stdout. Progress and errors go to stderr, so `--json` and pipes stay clean. Every problem is followed by a line that starts with `Fix:`. Colours are used only when the output is a terminal; set `NO_COLOR` to turn them off. Exit code `0` is success, `1` an error or a failed tunnel, `2` wrong usage.
 

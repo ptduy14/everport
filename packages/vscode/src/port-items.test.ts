@@ -99,6 +99,10 @@ describe('suggestedLabel', () => {
     expect(suggestedLabel(api, [tunnel('api'), tunnel('api-3301')])).toBe('3301');
     expect(suggestedLabel(list[3]!, [])).toBe('5432');
   });
+  it('skips a project name over the label limit', () => {
+    expect(suggestedLabel(cand({ project: 'a-very-long-project-name' }), [])).toBe('3000');
+    expect(suggestedLabel(cand({ project: 'a'.repeat(18) }), [tunnel('a'.repeat(18))])).toBe('3000');
+  });
 });
 
 describe('sharedPorts', () => {

@@ -12,6 +12,8 @@ export type EverportErrorCode =
   | 'LOCKED'
   | 'TUNNEL_NOT_FOUND'
   | 'TUNNEL_EXISTS'
+  | 'GROUP_NOT_FOUND'
+  | 'GROUP_EXISTS'
   | 'CANCELLED'
   | 'INTERNAL';
 

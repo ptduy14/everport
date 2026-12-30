@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DOWN_MESSAGES,
   addedMessage,
+  changeUrlDetail,
   cliToVsCode,
   defaultLabel,
   doctorReport,
@@ -18,6 +19,8 @@ import {
   startAllSummary,
   subdomainNotice,
   targetError,
+  urlChangedMessage,
+  urlNameError,
   urlPreview,
 } from './ui-text.js';
 
@@ -51,6 +54,10 @@ describe('name input', () => {
     expect(labelError('api', [mk()])).toContain('already used');
     expect(labelError('Web', [mk()])).toBeUndefined();
   });
+  it('takes up to 20 characters', () => {
+    expect(labelError('a'.repeat(20), [])).toBeUndefined();
+    expect(labelError('a'.repeat(21), [])).toBe('At most 20 characters (now 21).');
+  });
   it('refuses a name that would get the same address as another tunnel ("My App" and "my-app")', () => {
     const existing = [mk({ label: 'my-app', name: 'my-app' })];
     expect(labelError('My App', existing, undefined, 'everport')).toContain('same address as "my-app"');
@@ -67,6 +74,30 @@ describe('name input', () => {
   });
   it('previews the URL before the first tunnel without inventing the subdomain', () => {
     expect(urlPreview('web', [], 'everport')).toBe('https://web-everport.<your-subdomain>.workers.dev');
+  });
+});
+
+describe('changing a URL', () => {
+  const fe = mk({ id: 'f1', label: 'Site', name: 'fe', url: 'https://fe-everport.derrick.workers.dev' });
+  const error = (input: string) => urlNameError(input, fe, [fe, mk()], 'everport');
+
+  it('wants a name that is not the current one or the one of another tunnel, however it is typed', () => {
+    expect(error('  ')).toBeTruthy();
+    expect(error('FE')).toContain('current URL');
+    expect(error('API 7f3k')).toContain('"API" already uses this URL');
+    expect(error('cms')).toBeUndefined();
+    expect(error('Site')).toBeUndefined(); // the label may be reused for the address
+  });
+  it('takes a name of up to 20 characters', () => {
+    expect(error('a'.repeat(20))).toBeUndefined();
+    expect(error('a'.repeat(21))).toBe('At most 20 characters for the name.');
+  });
+  it('shows both URLs before the change, and says when the old preview was left', () => {
+    const detail = changeUrlDetail(fe, 'https://cms-everport.derrick.workers.dev');
+    expect(detail).toContain('https://cms-everport.derrick.workers.dev');
+    expect(detail).toContain(fe.url);
+    expect(urlChangedMessage(fe, true)).toBe(`Site is now at ${fe.url}.`);
+    expect(urlChangedMessage(fe, false)).toContain('still on Cloudflare');
   });
 });
 

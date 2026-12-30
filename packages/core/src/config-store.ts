@@ -11,6 +11,15 @@ export const MAX_TUNNEL_NAME = 61;
 /** Longest tunnel name that keeps `<name>-<worker>` a valid 63-character label. */
 export const maxTunnelNameLength = (workerName: string): number => 63 - 1 - workerName.length;
 
+/** Longest label a person may give, so lists stay readable. Not in the schema: longer ones already saved still load. */
+export const MAX_LABEL = 20;
+
+/** Longest name a person may give a new address: a short URL, well under what a hostname can hold. */
+export const MAX_URL_NAME = 20;
+
+/** Counts characters, so an accented letter or an emoji is one. */
+export const labelTooLong = (label: string): boolean => [...label].length > MAX_LABEL;
+
 export const relaySchema = z.object({
   workerName: z.string().min(1),
   /** The account's `workers.dev` subdomain. */
@@ -30,6 +39,8 @@ export const tunnelSchema = z.object({
   /** Normalized target URL, e.g. http://127.0.0.1:3000 */
   target: z.string().min(1),
   enabled: z.boolean(),
+  /** Tunnels with the same group are started and stopped together. A group exists while a tunnel names it. */
+  group: z.string().min(1).optional(),
 });
 
 export const configSchema = z.object({

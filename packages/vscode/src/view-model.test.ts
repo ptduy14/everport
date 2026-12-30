@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { TunnelStatus } from '@everport/core';
-import { badgeCount, publicName, shortTarget, statusBar, toItem, viewMessage } from './view-model.js';
+import {
+  badgeCount,
+  publicName,
+  rootNodes,
+  shortTarget,
+  statusBar,
+  toGroupItem,
+  toItem,
+  viewMessage,
+} from './view-model.js';
 
 const mk = (over: Partial<TunnelStatus> = {}): TunnelStatus => ({
   id: 'a1',
@@ -203,5 +212,17 @@ describe('statusBar and badgeCount', () => {
     expect(statusBar([mk({ state: 'down' }), mk({ id: 'b', state: 'down' })]).text).toBe(
       '$(debug-disconnect) Tunnels offline',
     );
+  });
+});
+
+describe('groups in the tree', () => {
+  const ts = [mk({ id: 'a1' }), mk({ id: 'a2', group: 'shop' }), mk({ id: 'a3', group: 'shop', state: 'stopped' })];
+
+  it('lists each group once, before the tunnels that have none', () => {
+    expect(rootNodes(ts)).toEqual([{ kind: 'group', name: 'shop' }, ts[0]]);
+  });
+
+  it('says how many of its tunnels are online', () => {
+    expect(toGroupItem('shop', ts)).toMatchObject({ description: '1 of 2 online', contextValue: 'group' });
   });
 });

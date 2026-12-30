@@ -76,6 +76,28 @@ describe('help and version', () => {
   });
 });
 
+describe('groups', () => {
+  it('up and down with a group name act on that group only', async () => {
+    const grouped = vi.fn(async () => [status({ group: 'shop' })]);
+    const s = setup({ up: grouped, stopGroup: grouped });
+    expect(await s.go('up', 'shop')).toBe(0);
+    expect(grouped).toHaveBeenLastCalledWith({ group: 'shop' });
+    expect(await s.go('down', 'shop')).toBe(0);
+    expect(grouped).toHaveBeenLastCalledWith('shop');
+    expect(s.manager.down).not.toHaveBeenCalled();
+    expect(s.text()).toContain('GROUP');
+  });
+
+  it('group set and unset change the membership', async () => {
+    const setGroup = vi.fn(async () => [status()]);
+    const s = setup({ setGroup });
+    await s.go('group', 'set', 'shop', 'a', 'b');
+    expect(setGroup).toHaveBeenLastCalledWith('shop', ['a', 'b']);
+    await s.go('group', 'unset', 'a');
+    expect(setGroup).toHaveBeenLastCalledWith(null, ['a']);
+  });
+});
+
 describe('login', () => {
   it('logs in through the browser when not logged in, and says so', async () => {
     const s = setup();
@@ -323,6 +345,66 @@ describe('ls, start, stop, rm, copy', () => {
     });
     expect(await s.go('rm', 'API')).toBe(1);
     expect(s.errText()).toContain('everport rm API --local');
+  });
+
+  it('url changes the address, shows the new one and says the old one stops working', async () => {
+    const url = 'https://cms-everport.example.workers.dev';
+    const changeUrl = vi.fn(async () => ({ tunnel: status({ url }), oldUrl: URL_OF_BACKEND, oldRemoved: true }));
+    const s = setup({ changeUrl });
+    expect(await s.go('url', 'Backend API', 'cms')).toBe(0);
+    expect(changeUrl).toHaveBeenCalledWith('b3f1c2', 'cms');
+    expect(s.text()).toContain(url);
+    expect(s.text()).toContain(`${URL_OF_BACKEND} no longer reaches your app`);
+    expect(s.errText()).toBe('');
+  });
+
+  it('url says when the old preview is still on Cloudflare', async () => {
+    const changeUrl = vi.fn(async () => ({ tunnel: status(), oldUrl: URL_OF_BACKEND, oldRemoved: false }));
+    const s = setup({ changeUrl });
+    expect(await s.go('url', 'b3f1c2', 'cms')).toBe(0);
+    expect(s.errText()).toContain('still on Cloudflare');
+  });
+
+  describe('url without a new name', () => {
+    const editing = (answer: string | undefined) => {
+      const changeUrl = vi.fn(async () => ({ tunnel: status(), oldUrl: URL_OF_BACKEND, oldRemoved: true }));
+      const s = setup({ changeUrl });
+      const edit = vi.fn(async () => answer);
+      s.ctx.edit = edit;
+      return { ...s, changeUrl, edit };
+    };
+
+    it('shows the current address to edit, with the cursor after its name', async () => {
+      const s = editing('https://cms-everport.example.workers.dev');
+      expect(await s.go('url', 'backend api')).toBe(0);
+      expect(s.edit).toHaveBeenCalledWith(URL_OF_BACKEND, 'https://backend-api'.length);
+      expect(s.errText()).toContain('Only the part before "-everport" can change');
+      expect(s.changeUrl).toHaveBeenCalledWith('b3f1c2', 'cms');
+    });
+
+    it.each([undefined, URL_OF_BACKEND])('changes nothing on Ctrl+C or an unchanged line (%s)', async (answer) => {
+      const s = editing(answer);
+      expect(await s.go('url', 'b3f1c2')).toBe(0);
+      expect(s.changeUrl).not.toHaveBeenCalled();
+      expect(s.errText()).toContain('Nothing changed');
+    });
+
+    it('refuses an edit of the fixed part, and a missing name without a terminal', async () => {
+      const s = editing('https://cms-other.example.workers.dev');
+      expect(await s.go('url', 'b3f1c2')).toBe(1);
+      expect(s.errText()).toContain('Fix: pass just the name');
+      delete s.ctx.edit;
+      expect(await s.go('url', 'b3f1c2')).toBe(1);
+      expect(s.errText()).toContain('The new name is missing');
+      expect(s.changeUrl).not.toHaveBeenCalled();
+    });
+  });
+
+  it('url takes the full new address as well as a name', async () => {
+    const changeUrl = vi.fn(async () => ({ tunnel: status(), oldUrl: URL_OF_BACKEND, oldRemoved: true }));
+    const s = setup({ changeUrl });
+    expect(await s.go('url', 'b3f1c2', 'https://cms-everport.example.workers.dev')).toBe(0);
+    expect(changeUrl).toHaveBeenCalledWith('b3f1c2', 'cms');
   });
 
   it('copy finds a tunnel by label (any case) or id', async () => {

@@ -1,5 +1,5 @@
 // Pure content of the "Add Tunnel" port picker (vscode-free, unit tested).
-import { candidateTarget, normalizeTarget, type PortCandidate, type TunnelStatus } from '@everport/core';
+import { candidateTarget, labelTooLong, normalizeTarget, type PortCandidate, type TunnelStatus } from '@everport/core';
 import { targetError } from './ui-text.js';
 
 export type PickEntry =
@@ -73,11 +73,11 @@ export function pickerPlaceholder(candidates: PortCandidate[] | null): string {
 
 export const pickedTarget = (c: PortCandidate): string => candidateTarget(c);
 
-/** Project or container name when free, then "<name>-<port>", then the port. */
+/** Project or container name when free and short enough, then "<name>-<port>", then the port. */
 export function suggestedLabel(c: PortCandidate, existing: TunnelStatus[]): string {
   const taken = (l: string) => existing.some((t) => t.label.toLowerCase() === l.toLowerCase());
   const options = c.project ? [c.project, `${c.project}-${c.port}`] : [];
-  return options.find((l) => !taken(l)) ?? String(c.port);
+  return options.find((l) => !labelTooLong(l) && !taken(l)) ?? String(c.port);
 }
 
 const localPort = (t: TunnelStatus): number | undefined => {

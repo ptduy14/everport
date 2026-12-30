@@ -5,6 +5,10 @@ import {
   EverportError,
   normalizeTarget,
   scanPorts,
+  shortTarget,
+  typedUrlName,
+  urlFixedText,
+  urlInput,
   type PortCandidate,
   type TunnelStatus,
   type EverportErrorCode,
@@ -20,13 +24,18 @@ import {
   type PickEntry,
 } from './port-items.js';
 import {
+  CHANGE_URL_BUTTON,
   DOWN_MESSAGES,
   addedMessage,
+  changeUrlDetail,
+  changeUrlQuestion,
   startedWaitingMessage,
   waitingForApp,
   defaultLabel,
   doctorReport,
   errorText,
+  failedNotice,
+  groupNameError,
   healthMessage,
   labelError,
   LOGGED_IN_TEXT,
@@ -40,9 +49,11 @@ import {
   removeLocalQuestion,
   removeQuestion,
   targetError,
+  urlChangedMessage,
+  urlNameError,
   urlPreview,
 } from './ui-text.js';
-import { STATE_WORDS } from './view-model.js';
+import { STATE_WORDS, membersOf, type GroupNode } from './view-model.js';
 
 /** `start` only brings a tunnel up when the agent runs; otherwise start the agent too, so one click is enough. */
 const needsUp = (t: TunnelStatus) => t.state === 'down' || t.state === 'missing';
@@ -82,7 +93,7 @@ export function registerCommands(ctx: vscode.ExtensionContext, app: App): void {
       // Starts empty (not prefilled), so it does not look like step 1 again; empty means "use the default".
       const typed = await vscode.window.showInputBox({
         title: 'Add Tunnel · 2 of 2 · Name',
-        prompt: `Part of the public URL, and it can't be changed later. Press Enter to keep "${fallback}".`,
+        prompt: `Part of the public URL. Press Enter to keep "${fallback}".`,
         placeHolder: `${fallback} (press Enter to use it)`,
         ignoreFocusOut: true,
         validateInput: (v) => {
@@ -151,7 +162,8 @@ export function registerCommands(ctx: vscode.ExtensionContext, app: App): void {
     app.run(`Start ${t.label}`, async () => {
       await app.withBusy([t.id], 'Starting…', async () => {
         const ep = await app.ep();
-        if (needsUp(await ep.start(t.id))) await ep.up();
+        // Only this tunnel: starting one must not make the others public.
+        if (needsUp(await ep.start(t.id))) await ep.up({ tunnels: [t.id] });
       });
       logTunnelResult(app, t.id);
       // Right after Start is when a 502 would be blamed on Everport: say once if the app is not running.
@@ -170,11 +182,75 @@ export function registerCommands(ctx: vscode.ExtensionContext, app: App): void {
     }),
   );
 
-  // Retry runs Start All: every tunnel is checked again, so the whole view shows progress.
+  // Retry checks this tunnel again; the others are left as they are.
   reg('retry', (t: TunnelStatus) =>
     app.run(`Retry ${t.label}`, async () => {
-      await app.viewProgress(() => app.withBusy([t.id], 'Retrying…', async () => void (await (await app.ep()).up())));
-      await app.reportStartAll();
+      await app.viewProgress(() =>
+        app.withBusy([t.id], 'Retrying…', async () => void (await (await app.ep()).up({ tunnels: [t.id] }))),
+      );
+      logTunnelResult(app, t.id);
+    }),
+  );
+
+  registerGroupCommands(reg, app);
+
+  reg('rename', (t: TunnelStatus) =>
+    app.run(`Rename ${t.label}`, async () => {
+      const others = app.statuses.filter((s) => s.id !== t.id);
+      const typed = await vscode.window.showInputBox({
+        title: `Rename ${t.label}`,
+        prompt: 'URL stays the same.', // short: VS Code adds "(Press 'Enter' to confirm…)" on the same line
+        value: t.label,
+        ignoreFocusOut: true,
+        validateInput: (v) => labelError(v, others),
+      });
+      const label = typed?.trim();
+      if (!label || label === t.label) return app.log('info', '  Cancelled');
+      await (await app.ep()).relabel(t.id, label);
+      await app.refresh();
+      app.log('info', `✓ ${t.label} is now ${label}`);
+    }),
+  );
+
+  reg('changeUrl', (t: TunnelStatus) =>
+    app.run(`Change URL of ${t.label}`, async () => {
+      const preview = (name: string) => urlPreview(name, app.statuses, app.workerName);
+      const typed = await vscode.window.showInputBox({
+        title: `Change URL of ${t.label}`,
+        prompt: `Only "${t.name}" can change.`,
+        ...urlInput(t),
+        ignoreFocusOut: true,
+        validateInput: (v) => {
+          const name = typedUrlName(v, t);
+          if (name === undefined) return urlFixedText(t);
+          if (name === t.name) return undefined; // not edited yet: Enter cancels
+          const error = urlNameError(name, t, app.statuses, app.workerName);
+          if (error) return error;
+          // "My CMS" becomes "my-cms": say so when the URL will not be exactly what was typed.
+          const url = preview(name);
+          if (url === v.trim()) return undefined;
+          return { message: `New URL: ${url}`, severity: vscode.InputBoxValidationSeverity.Info };
+        },
+      });
+      const name = typed === undefined ? undefined : typedUrlName(typed, t);
+      if (!name || name === t.name) return app.log('info', '  Cancelled');
+      const pick = await vscode.window.showWarningMessage(
+        changeUrlQuestion(t),
+        { modal: true, detail: changeUrlDetail(t, preview(name)) },
+        CHANGE_URL_BUTTON,
+      );
+      if (!pick) return app.log('info', '  Cancelled');
+
+      let oldRemoved = true;
+      await app.withBusy([t.id], 'Changing URL…', async () => {
+        const change = await app.progress(`Changing the URL of ${t.label}…`, (ep) => ep.changeUrl(t.id, name));
+        oldRemoved = change.oldRemoved;
+      });
+      const now = app.statuses.find((s) => s.id === t.id);
+      if (!now) return;
+      const text = urlChangedMessage(now, oldRemoved);
+      app.log(oldRemoved ? 'info' : 'warn', `✓ ${text}`);
+      if ((await vscode.window.showInformationMessage(text, 'Copy URL')) === 'Copy URL') await copyUrl(now);
     }),
   );
 
@@ -262,6 +338,92 @@ export function registerCommands(ctx: vscode.ExtensionContext, app: App): void {
         ? await vscode.window.showInformationMessage(notice)
         : await vscode.window.showWarningMessage(notice, 'Show Details');
       if (pick === 'Show Details') app.showLog();
+    }),
+  );
+}
+
+function registerGroupCommands(reg: (id: string, fn: (...args: never[]) => unknown) => void, app: App): void {
+  const idsOf = (name: string) => membersOf(app.statuses, name).map((t) => t.id);
+
+  /** The tunnels ticked by the person, or undefined when cancelled. */
+  const pickTunnels = async (title: string, group?: string): Promise<string[] | undefined> => {
+    const picked = await vscode.window.showQuickPick(
+      app.statuses.map((t) => ({
+        label: t.label,
+        description: `${shortTarget(t.target)}${t.group && t.group !== group ? ` · in ${t.group}` : ''}`,
+        picked: group !== undefined && t.group === group,
+        id: t.id,
+      })),
+      { title, canPickMany: true, ignoreFocusOut: true, placeHolder: 'Pick the tunnels of this group' },
+    );
+    return picked?.map((p) => p.id);
+  };
+
+  const askName = (title: string, value = '') =>
+    vscode.window.showInputBox({
+      title,
+      value,
+      ignoreFocusOut: true,
+      validateInput: (v) => groupNameError(v, app.statuses, value),
+    });
+
+  reg('newGroup', () =>
+    app.run('New group', async () => {
+      const name = (await askName('New Group · 1 of 2 · Name'))?.trim();
+      if (!name) return app.log('info', '  Cancelled');
+      const ids = await pickTunnels('New Group · 2 of 2 · Tunnels');
+      if (!ids?.length) return app.log('info', '  Cancelled');
+      await (await app.ep()).setGroup(name, ids);
+      await app.refresh();
+      app.log('info', `✓ Group ${name} created`);
+    }),
+  );
+
+  reg('groupStart', (g: GroupNode) =>
+    app.run(`Start group ${g.name}`, async () => {
+      const ids = idsOf(g.name);
+      await app.withBusy(ids, 'Starting…', () => app.progress(`Starting ${g.name}…`, (ep) => ep.up({ group: g.name })));
+      for (const id of ids) logTunnelResult(app, id);
+      const notice = failedNotice(membersOf(app.statuses, g.name));
+      if (notice) void vscode.window.showWarningMessage(notice.text);
+    }),
+  );
+
+  reg('groupStop', (g: GroupNode) =>
+    app.run(`Stop group ${g.name}`, async () => {
+      await app.withBusy(idsOf(g.name), 'Stopping…', async () => (await app.ep()).stopGroup(g.name));
+      app.log('info', `✓ ${g.name} stopped. Its URLs are kept.`);
+    }),
+  );
+
+  reg('groupEdit', (g: GroupNode) =>
+    app.run(`Edit group ${g.name}`, async () => {
+      const ids = await pickTunnels(`Tunnels of ${g.name}`, g.name);
+      if (!ids) return app.log('info', '  Cancelled');
+      const ep = await app.ep();
+      const left = idsOf(g.name).filter((id) => !ids.includes(id));
+      if (ids.length) await ep.setGroup(g.name, ids);
+      if (left.length) await ep.setGroup(null, left);
+      await app.refresh();
+      app.log('info', `✓ Group ${g.name} updated`);
+    }),
+  );
+
+  reg('groupRename', (g: GroupNode) =>
+    app.run(`Rename group ${g.name}`, async () => {
+      const name = (await askName('Rename Group', g.name))?.trim();
+      if (!name || name === g.name) return app.log('info', '  Cancelled');
+      await (await app.ep()).renameGroup(g.name, name);
+      await app.refresh();
+      app.log('info', `✓ ${g.name} is now ${name}`);
+    }),
+  );
+
+  reg('groupDelete', (g: GroupNode) =>
+    app.run(`Delete group ${g.name}`, async () => {
+      await (await app.ep()).removeGroup(g.name);
+      await app.refresh();
+      app.log('info', `✓ Group ${g.name} deleted. Its tunnels are kept.`);
     }),
   );
 }

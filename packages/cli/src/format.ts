@@ -41,10 +41,20 @@ const STATE_STYLE: Partial<Record<TunnelStatus['state'], Style>> = {
 export function tunnelTable(tunnels: TunnelStatus[], paint: Paint = plain): string {
   if (tunnels.length === 0) return 'No tunnels yet. Add one with: everport add <port>';
   const withHealth = tunnels.some((t) => t.health !== undefined);
-  const headers = ['ID', 'LABEL', 'URL', 'TARGET', 'STATE', ...(withHealth ? ['HEALTH'] : [])];
+  const withGroup = tunnels.some((t) => t.group !== undefined);
+  const headers = [
+    'ID',
+    'LABEL',
+    ...(withGroup ? ['GROUP'] : []),
+    'URL',
+    'TARGET',
+    'STATE',
+    ...(withHealth ? ['HEALTH'] : []),
+  ];
   const rows = tunnels.map((t) => [
     t.id,
     t.label,
+    ...(withGroup ? [t.group ?? '-'] : []),
     t.url,
     shortTarget(t.target),
     STATE_TEXT[t.state],
