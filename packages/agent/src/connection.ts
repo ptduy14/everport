@@ -441,6 +441,9 @@ export class TunnelConnection {
       // The local app sees Host: 127.0.0.1:<port>; this tells it the public address. Set, never passed through, so a
       // caller cannot make the app build links to another host.
       headers.set('x-forwarded-host', new URL(this.config.url).host);
+      // A dev server closes a kept-alive connection 5 s after its answer, and fetch then loses the end of a large
+      // file that is still being read. A connection per request ends with the answer instead.
+      headers.set('connection', 'close');
       const response = await fetch(buildTargetUrl(this.target, head.path), {
         method: head.method,
         headers,

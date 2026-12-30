@@ -89,6 +89,13 @@ describe('RelayAgent: forwarding requests', () => {
     expect(t.origin.seen[0]!.headers['x-forwarded-host']).toBe(new URL(t.base).host);
   });
 
+  it('asks the local service to close the connection after each answer', async () => {
+    const t = await serve((_req, res) => void res.end('ok'));
+    const res = await fetch(`${t.base}/`);
+    expect(await res.text()).toBe('ok');
+    expect(t.origin.seen[0]!.headers.connection).toBe('close');
+  });
+
   it('delivers a 150 KB upload byte for byte', async () => {
     const upload = Uint8Array.from({ length: 150_000 }, (_, i) => i % 251);
     const t = await serve(async (req, res) => {
