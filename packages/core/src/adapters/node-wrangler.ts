@@ -89,6 +89,11 @@ export interface NodeWranglerOptions {
   onPreparing?: (message: string) => void;
   /** How long preparing (downloading) may take. Default 5 minutes. */
   prepareTimeoutMs?: number;
+  /**
+   * The working directory of a run that names none. wrangler writes a `.wrangler` folder into its working
+   * directory, so without this it lands wherever the user's shell was. Created on first use.
+   */
+  workDir?: string;
 }
 
 export const PREPARING_MESSAGE =
@@ -219,6 +224,18 @@ export class NodeWranglerRunner implements WranglerRunner {
     return this.spawnProcess(npx.command, npx.shell ? all.map(quoteForCmd) : all, npx.shell, options);
   }
 
+  /** The default working directory, created when missing. Undefined (inherit) if it cannot be created. */
+  private workDir(): string | undefined {
+    const dir = this.options.workDir;
+    if (!dir) return undefined;
+    try {
+      mkdirSync(dir, { recursive: true });
+      return dir;
+    } catch {
+      return undefined;
+    }
+  }
+
   private spawnProcess(
     command: string,
     args: string[],
@@ -230,9 +247,10 @@ export class NodeWranglerRunner implements WranglerRunner {
       withNodeOnPath({ ...process.env, ...options.env }, this.nodePath, this.platform),
       options.interactive === true,
     );
+    const cwd = options.cwd ?? this.workDir();
     return new Promise((resolve) => {
       const child = spawn(command, args, {
-        cwd: options.cwd,
+        cwd,
         env,
         shell,
         stdio: options.interactive ? 'inherit' : ['ignore', 'pipe', 'pipe'],

@@ -45,6 +45,8 @@ export interface Layout {
   agentStateFile: string;
   /** Where npx installed the pinned wrangler, so later runs start it without npx. */
   wranglerStateFile: string;
+  /** Where wrangler runs when no folder is given: it writes its `.wrangler` cache into its working directory. */
+  wranglerWorkDir: string;
 }
 
 export function createLayout(p: PathEnv, dataDirOverride?: string): Layout {
@@ -64,5 +66,6 @@ export function createLayout(p: PathEnv, dataDirOverride?: string): Layout {
     agentStateFile: joinPath(platform, dataDir, 'agent.json'),
     // Not "wrangler.json": wrangler reads that name as its own config in any parent folder of its working directory
     wranglerStateFile: joinPath(platform, dataDir, 'wrangler-install.json'),
+    wranglerWorkDir: joinPath(platform, dataDir, 'wrangler'),
   };
 }

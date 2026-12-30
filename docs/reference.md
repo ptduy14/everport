@@ -50,7 +50,7 @@ It holds `tunnels.json` (your tunnels), `relay-secret` (the shared secret betwee
 
 ## Cloudflare login and wrangler
 
-Everport talks to Cloudflare through [wrangler](https://developers.cloudflare.com/workers/wrangler/). It uses one pinned version (currently 4.166.0), installed through `npx`. The first command that needs it on a computer downloads wrangler, which takes about a minute; Everport says so while it waits. It then notes where wrangler is (`wrangler-install.json` in the data folder) and starts it directly afterwards, which is faster than going through `npx` every time. If npm installed wrangler without the `workerd` program for your computer (it happens now and then), Everport removes that copy and downloads it again, once.
+Everport talks to Cloudflare through [wrangler](https://developers.cloudflare.com/workers/wrangler/). It uses one pinned version (currently 4.166.0), installed through `npx`. The first command that needs it on a computer downloads wrangler, which takes about a minute; Everport says so while it waits. It then notes where wrangler is (`wrangler-install.json` in the data folder) and starts it directly afterwards, which is faster than going through `npx` every time. wrangler runs in the `wrangler/` folder of the data folder, so the `.wrangler` cache it writes into its working directory stays there and never lands in the folder you run Everport from. If npm installed wrangler without the `workerd` program for your computer (it happens now and then), Everport removes that copy and downloads it again, once.
 
 `everport login` runs `wrangler login`, so the login happens in your browser and Wrangler keeps the credentials. Everport asks wrangler whether you are logged in; it does not read or store the login itself.
 

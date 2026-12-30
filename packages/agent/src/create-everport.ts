@@ -38,6 +38,7 @@ export function createEverport(options: CreateEverportOptions): Everport {
   const nodePath = options.nodePath ?? process.execPath;
   const wrangler = new NodeWranglerRunner(undefined, nodePath, process.platform, {
     stateFile: layout.wranglerStateFile,
+    workDir: layout.wranglerWorkDir,
     onPreparing: (message) => {
       logger.info(message);
       events.emit('wrangler:preparing', message);

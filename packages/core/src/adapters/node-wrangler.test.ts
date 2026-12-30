@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -149,5 +149,48 @@ describe('NodeWranglerRunner', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  describe('working directory', () => {
+    /** The folder a run starts in, as the pretend wrangler sees it. `workDir` and `cwd` are made inside a temp folder. */
+    async function folderOfRun(use: (dir: string) => { workDir: string; cwd?: string; expected: string }) {
+      const dir = mkdtempSync(join(tmpdir(), 'ep-workdir-'));
+      try {
+        const bin = join(dir, 'npx', 'node_modules', 'wrangler', 'bin');
+        mkdirSync(bin, { recursive: true });
+        writeFileSync(join(bin, 'wrangler.js'), 'console.log(process.cwd());');
+        const stateFile = join(dir, 'wrangler.json');
+        writeFileSync(stateFile, JSON.stringify({ version: '9.9.9', npxDir: join(dir, 'npx') }));
+        const { workDir, cwd, expected } = use(dir);
+        const options = { stateFile, workDir };
+        const runner = new NodeWranglerRunner('9.9.9', process.execPath, process.platform, options);
+        const result = await runner.run(['versions', 'list'], cwd ? { cwd } : {});
+        // Real paths: a temp folder can be a link (macOS) or a short name (Windows).
+        return { ran: realpathSync.native(result.stdout.trim()), expected: realpathSync.native(expected) };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+
+    it("is the given folder, created when missing, so .wrangler never lands in the shell's folder", async () => {
+      const { ran, expected } = await folderOfRun((dir) => {
+        const workDir = join(dir, 'data', 'wrangler');
+        return { workDir, expected: workDir };
+      });
+      expect(ran).toBe(expected);
+    });
+
+    it('is the one a run names, when it names one', async () => {
+      const { ran, expected } = await folderOfRun((dir) => ({ workDir: join(dir, 'other'), cwd: dir, expected: dir }));
+      expect(ran).toBe(expected);
+    });
+
+    it('stays the current one when the folder cannot be created', async () => {
+      const { ran, expected } = await folderOfRun((dir) => {
+        writeFileSync(join(dir, 'file'), '');
+        return { workDir: join(dir, 'file', 'wrangler'), expected: process.cwd() };
+      });
+      expect(ran).toBe(expected);
+    });
   });
 });
